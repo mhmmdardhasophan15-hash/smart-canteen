@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Smart Canteen</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Chosen Palette: Warm Canteen -->
+    <!-- Application Structure Plan: This SPA is a multi-role application. The structure is based on the user's role, managed by a state machine in JS. Views: 1. Login/Register, 2. Buyer Dashboard (Menu, Cart, Orders), 3. Seller Dashboard (Menu Management), 4. Admin Dashboard (Menu & User Management). This role-based architecture is essential for providing tailored functionality and secure access, making the application a comprehensive platform rather than just a simple ordering tool. -->
+    <!-- Visualization & Content Choices: Goal: Organize/Inform -> Buyer View: Interactive Card Grid with filters (category, price slider), favorites, and search suggestions. Goal: Manage -> Seller/Admin View: Data table of menu items with CRUD (Create, Read, Update, Delete) actions. A modal form with image preview is used for adding/editing menus. This provides a clear separation between the consumer experience and the management interface, all within a single page application. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #F9F9F9;
+            color: #374151;
+        }
+        html.dark body {
+            background-color: #111827;
+            color: #d1d5db;
+        }
+        .cart-item-count {
+            position: absolute; top: -8px; right: -8px; background-color: #ef4444; color: white; border-radius: 50%; width: 22px; height: 22px; font-size: 12px; display: flex; align-items: center; justify-content: center; font-weight: bold; border: 2px solid white;
+        }
+        html.dark .cart-item-count { border-color: #1f2937; }
+        .modal-overlay { transition: opacity 0.3s ease; }
+        .modal-content { transition: transform 0.3s ease, opacity 0.3s ease; }
+        .status-dot { height: 1rem; width: 1rem; border-radius: 50%; transition: background-color 0.5s ease; }
+        .status-line { height: 2px; flex-grow: 1; transition: background-color 0.5s ease; }
+        .favorite-btn.favorited { color: #ef4444; }
+        .lds-dual-ring { display: inline-block; width: 80px; height: 80px; }
+        .lds-dual-ring:after { content: " "; display: block; width: 64px; height: 64px; margin: 8px; border-radius: 50%; border: 6px solid #fb923c; border-color: #fb923c transparent #fb923c transparent; animation: lds-dual-ring 1.2s linear infinite; }
+        @keyframes lds-dual-ring { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; background: #fb923c; cursor: pointer; border-radius: 50%; }
+        input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; background: #fb923c; cursor: pointer; border-radius: 50%; }
+    </style>
+</head>
+<body class="antialiased">
+
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="fixed inset-0 bg-white dark:bg-gray-900 flex flex-col items-center justify-center z-[100]">
+        <div class="lds-dual-ring"></div>
+        <p class="mt-4 text-lg font-semibold text-gray-700 dark:text-gray-300">Memuat Smart Canteen...</p>
+    </div>
+
+    <!-- Main Application Container -->
+    <div id="app" class="max-w-7xl mx-auto p-4 opacity-0 transition-opacity duration-500">
+        <!-- App Header (visble after login) -->
+        <header id="app-header" class="hidden flex justify-between items-center mb-6 flex-wrap gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-stone-800 dark:text-stone-200">Smart Canteen</h1>
+                <p id="welcome-message" class="text-gray-500 dark:text-gray-400">Selamat datang!</p>
+            </div>
+            <div class="flex items-center gap-4">
+                <button id="theme-toggle" class="p-3 bg-white dark:bg-gray-800 rounded-full shadow-md text-xl">🌙</button>
+                <div id="buyer-controls" class="relative">
+                     <button id="cart-button" class="p-3 bg-white dark:bg-gray-800 rounded-full shadow-md">
+                        <span class="text-2xl">🛒</span>
+                        <span id="cart-count-badge" class="cart-item-count hidden">0</span>
+                    </button>
+                </div>
+                 <div class="relative">
+                    <button id="profile-button" class="p-3 bg-white dark:bg-gray-800 rounded-full shadow-md text-xl">👤</button>
+                     <div id="profile-menu" class="hidden absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-xl z-20">
+                        <a href="#" id="history-button" class="block px-4 py-2 text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">Riwayat Pesanan</a>
+                        <a href="#" id="logout-button" class="block px-4 py-2 text-red-500 hover:bg-gray-100 dark:hover:bg-gray-700">Logout</a>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Auth Container -->
+        <div id="auth-container">
+            <!-- Login View -->
+            <div id="login-view">
+                <div class="min-h-screen flex items-center justify-center">
+                    <div class="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-2xl w-full max-w-md">
+                        <h1 class="text-4xl font-bold text-stone-800 dark:text-stone-200 mb-2 text-center">Selamat Datang</h1>
+                        <p class="text-gray-500 dark:text-gray-400 mb-8 text-center">Silakan login ke akun Anda.</p>
+                        <form id="login-form">
+                            <div class="space-y-4">
+                                <input id="login-username" type="text" placeholder="Nama Pengguna" class="w-full p-3 border rounded-lg dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none" required>
+                                <input id="login-password" type="password" placeholder="Kata Sandi" class="w-full p-3 border rounded-lg dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none" required>
+                                <button type="submit" class="w-full bg-amber-500 text-white font-bold py-3 px-6 rounded-lg hover:bg-amber-600 transition-colors">Login</button>
+                            </div>
+                        </form>
+                        <p class="mt-8 text-sm text-gray-500 dark:text-gray-400 text-center">Belum punya akun? <a href="#" id="show-register-link" class="font-semibold text-amber-500 hover:underline">Registrasi di sini</a></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Register View -->
+            <div id="register-view" class="hidden">
+                 <div class="min-h-screen flex items-center justify-center">
+                    <div class="bg-white dark:bg-gray-800 p-8 rounded-2xl shadow-2xl w-full max-w-md">
+                        <h1 class="text-4xl font-bold text-stone-800 dark:text-stone-200 mb-2 text-center">Buat Akun Baru</h1>
+                        <p class="text-gray-500 dark:text-gray-400 mb-8 text-center">Daftar untuk mulai memesan.</p>
+                        <form id="register-form">
+                            <div class="space-y-4">
+                                <input id="register-username" type="text" placeholder="Nama Pengguna" class="w-full p-3 border rounded-lg dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none" required>
+                                <input id="register-password" type="password" placeholder="Kata Sandi" class="w-full p-3 border rounded-lg dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none" required>
+                                <select id="register-role" class="w-full p-3 border rounded-lg bg-white dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none" required>
+                                    <option value="" disabled selected>Pilih peran Anda</option>
+                                    <option value="pembeli">Pembeli</option>
+                                    <option value="penjual">Penjual</option>
+                                    <option value="admin">Admin</option>
+                                </select>
+                                <button type="submit" class="w-full bg-stone-700 text-white font-bold py-3 px-6 rounded-lg hover:bg-stone-600 transition-colors">Registrasi</button>
+                            </div>
+                        </form>
+                        <p class="mt-8 text-sm text-gray-500 dark:text-gray-400 text-center">Sudah punya akun? <a href="#" id="show-login-link" class="font-semibold text-amber-500 hover:underline">Login di sini</a></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content Area -->
+        <main id="main-content" class="hidden">
+            <!-- Buyer View -->
+            <div id="pembeli-view">
+                <!-- Promo Banner -->
+                <div id="promo-banner" class="bg-gradient-to-r from-amber-400 to-orange-500 text-white p-4 rounded-lg flex justify-between items-center mb-6 shadow-lg">
+                    <div>
+                        <h2 id="promo-title" class="font-bold text-lg">Diskon Spesial Hari Ini!</h2>
+                        <p id="promo-desc" class="text-sm">Dapatkan potongan 20% untuk semua jenis minuman.</p>
+                    </div>
+                    <button id="close-banner-btn" class="font-bold text-2xl">&times;</button>
+                </div>
+                <!-- AI Recommendation Section -->
+                <div id="recommendation-section" class="mb-6"></div>
+                <!-- Search and Filter -->
+                <div class="bg-white dark:bg-gray-800 p-4 rounded-lg shadow-md mb-6 sticky top-4 z-10">
+                    <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                        <div class="relative md:col-span-2">
+                            <input id="search-input" type="text" placeholder="Cari makanan favoritmu..." class="w-full p-3 border rounded-lg dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                            <div id="suggestions-box" class="hidden absolute w-full bg-white dark:bg-gray-700 border dark:border-gray-600 rounded-b-lg mt-1 shadow-lg"></div>
+                        </div>
+                        <select id="category-filter" class="w-full p-3 border rounded-lg bg-white dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                            <option value="all">Semua Kategori</option>
+                        </select>
+                        <div class="md:col-span-2">
+                            <label for="price-filter" class="block text-sm font-medium mb-1">Filter Harga: <span id="price-value" class="font-bold"></span></label>
+                            <input id="price-filter" type="range" min="0" max="50000" step="1000" class="w-full h-2 bg-gray-200 dark:bg-gray-600 rounded-lg appearance-none cursor-pointer">
+                        </div>
+                    </div>
+                </div>
+                <!-- Menu Grid -->
+                <div id="menu-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"></div>
+            </div>
+            
+            <!-- Seller View -->
+            <div id="penjual-view">
+                 <!-- Dashboard Stats -->
+                <div id="seller-stats" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6"></div>
+
+                <!-- Manajemen Pesanan -->
+                <div id="order-management" class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md mb-6">
+                    <h2 class="text-2xl font-bold mb-4">Manajemen Pesanan Masuk</h2>
+                    <div id="order-columns" class="grid grid-cols-1 lg:grid-cols-3 gap-6"></div>
+                </div>
+                
+                <!-- Manajemen Menu Container -->
+                <div id="seller-menu-management"></div>
+            </div>
+
+            <!-- Admin View -->
+            <div id="admin-view">
+                 <h2 class="text-2xl font-bold mb-4">Dashboard Admin</h2>
+    
+                <!-- Tab Navigation -->
+                <div class="mb-6 border-b border-gray-200 dark:border-gray-700">
+                    <nav id="admin-tabs" class="flex space-x-4" aria-label="Tabs">
+                        <button data-tab="dashboard" class="admin-tab whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-amber-500 text-amber-600">
+                            Dashboard
+                        </button>
+                        <button data-tab="users" class="admin-tab whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300">
+                            Manajemen Pengguna
+                        </button>
+                        <button data-tab="menu" class="admin-tab whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300">
+                            Manajemen Menu
+                        </button>
+                    </nav>
+                </div>
+
+                <!-- Tab Content -->
+                <div id="admin-dashboard-tab">
+                    <!-- Stats Cards -->
+                    <div id="admin-stats" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6"></div>
+                    <!-- Sales Chart -->
+                    <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md">
+                        <h3 class="text-xl font-bold mb-4">Laporan Penjualan Mingguan</h3>
+                        <div class="h-96">
+                            <canvas id="sales-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="admin-users-tab" class="hidden">
+                    <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md">
+                        <h3 class="text-xl font-bold mb-4">Daftar Pengguna</h3>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                                <thead class="bg-gray-50 dark:bg-gray-700">
+                                    <tr>
+                                        <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">Nama Pengguna</th>
+                                        <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">Peran</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="user-management-table" class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="admin-menu-tab" class="hidden">
+                    <!-- Menu management content will be injected here -->
+                </div>
+            </div>
+
+            <!-- Order Status/History View -->
+            <div id="status-view" class="hidden"></div>
+        </main>
+    </div>
+
+    <!-- Modals -->
+    <div id="cart-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-50 hidden modal-overlay"></div>
+    <div id="menu-form-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-50 hidden modal-overlay"></div>
+    <div id="confirm-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-50 hidden modal-overlay"></div>
+    <div id="preorder-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-50 hidden modal-overlay"></div>
+    
+    <!-- Chat Widget -->
+    <button id="chat-widget-btn" class="fixed bottom-5 right-5 bg-amber-500 text-white w-14 h-14 rounded-full shadow-lg flex items-center justify-center text-3xl z-40">💬</button>
+
+<script type="module">
+// This is a placeholder for a real backend.
+// In a real app, you would use Firebase, a REST API, etc.
+
+document.addEventListener('DOMContentLoaded', () => {
+    const menuData = [
+    // Makanan Utama (15)
+    { id: 1, name: "Nasi Goreng Spesial", category: "Makanan", price: 20000, desc: "Nasi goreng dengan telur, ayam suwir, dan kerupuk renyah.", image: "https://images.unsplash.com/photo-1599956433873-10385153a7e6?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['lunch', 'dinner'] },
+    { id: 2, name: "Ayam Bakar Taliwang", category: "Makanan", price: 35000, desc: "Ayam bakar pedas khas Lombok dengan bumbu plecing.", image: "https://images.unsplash.com/photo-1626202157929-a86498359b30?q=80&w=800&auto=format&fit=crop", rating: 4.8, type: ['lunch', 'dinner'] },
+    { id: 3, name: "Sate Ayam Madura", category: "Makanan", price: 25000, desc: "10 tusuk sate ayam dengan bumbu kacang khas Madura.", image: "https://images.unsplash.com/photo-1544258920-5d84a72d15d4?q=80&w=800&auto=format&fit=crop", rating: 4.7, type: ['lunch', 'dinner'] },
+    { id: 4, name: "Mie Goreng Jawa", category: "Makanan", price: 22000, desc: "Mie goreng manis pedas dengan sayuran dan suwiran ayam.", image: "https://images.unsplash.com/photo-1618451368549-363290b3433e?q=80&w=800&auto=format&fit=crop", rating: 4.4, type: ['lunch', 'dinner'] },
+    { id: 5, name: "Bakso Sapi Kenyal", category: "Makanan", price: 20000, desc: "Bakso sapi asli dengan kuah kaldu gurih.", image: "https://images.unsplash.com/photo-1608734350311-60a5f9737c35?q=80&w=800&auto=format&fit=crop", rating: 4.6, type: ['lunch', 'dinner'] },
+    { id: 6, name: "Gado-Gado Betawi", category: "Makanan", price: 23000, desc: "Sayuran segar dengan bumbu kacang, lontong, dan kerupuk.", image: "https://images.unsplash.com/photo-1632832349887-04d39f419d83?q=80&w=800&auto=format&fit=crop", rating: 4.3, type: ['lunch'] },
+    { id: 7, name: "Soto Ayam Lamongan", category: "Makanan", price: 22000, desc: "Soto bening dengan suwiran ayam, soun, dan koya.", image: "https://images.unsplash.com/photo-1625944238237-29d0b6f423bc?q=80&w=800&auto=format&fit=crop", rating: 4.7, type: ['lunch', 'dinner'] },
+    { id: 8, name: "Rendang Daging Sapi", category: "Makanan", price: 40000, desc: "Potongan daging sapi empuk dengan bumbu rendang kaya rempah.", image: "https://images.unsplash.com/photo-1572656673322-a22a311e3b2e?q=80&w=800&auto=format&fit=crop", rating: 4.9, type: ['lunch', 'dinner'] },
+    { id: 9, name: "Martabak Telur", category: "Makanan", price: 25000, desc: "Martabak isi telur, daging cincang, dan bawang daun.", image: "https://images.unsplash.com/photo-1643367124354-1510f2245b7c?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['dinner', 'snack'] },
+    { id: 10, name: "Pempek Palembang", category: "Makanan", price: 25000, desc: "Paket pempek kapal selam dan lenjer dengan cuko.", image: "https://images.unsplash.com/photo-1559853368-3a10526e6d1a?q=80&w=800&auto=format&fit=crop", rating: 4.6, type: ['lunch', 'snack'] },
+    { id: 11, name: "Ikan Bakar Jimbaran", category: "Makanan", price: 45000, desc: "Ikan laut segar dibakar dengan bumbu khas Jimbaran, Bali.", image: "https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?q=80&w=800&auto=format&fit=crop", rating: 4.8, type: ['dinner'] },
+    { id: 12, name: "Nasi Uduk Komplit", category: "Makanan", price: 26000, desc: "Nasi uduk dengan ayam goreng, tempe orek, dan sambal.", image: "https://images.unsplash.com/photo-1668278241416-d2c6e6403615?q=80&w=800&auto=format&fit=crop", rating: 4.4, type: ['breakfast', 'lunch'] },
+    { id: 13, name: "Rawon Daging", category: "Makanan", price: 32000, desc: "Sup daging berkuah hitam khas Jawa Timur dengan tauge.", image: "https://images.unsplash.com/photo-1628254427958-8fa13a6966f0?q=80&w=800&auto=format&fit=crop", rating: 4.7, type: ['lunch', 'dinner'] },
+    { id: 14, name: "Kwetiau Goreng Seafood", category: "Makanan", price: 33000, desc: "Kwetiau goreng dengan udang, cumi, dan bakso ikan.", image: "https://images.unsplash.com/photo-1626723093551-4b5a4529323f?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['lunch', 'dinner'] },
+    { id: 15, name: "Ayam Geprek Sambal Bawang", category: "Makanan", price: 25000, desc: "Ayam goreng krispi digeprek dengan sambal bawang pedas.", image: "https://images.unsplash.com/photo-1626082931448-f2115cce711f?q=80&w=800&auto=format&fit=crop", rating: 4.6, type: ['lunch', 'dinner'] },
+    
+    // Minuman (10)
+    { id: 16, name: "Es Teh Manis", category: "Minuman", price: 5000, desc: "Teh hitam segar dengan tambahan es batu dan gula.", image: "https://images.unsplash.com/photo-1597481499564-9d14a5b481bd?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['beverage'] },
+    { id: 17, name: "Kopi Tubruk", category: "Minuman", price: 8000, desc: "Kopi hitam tradisional Indonesia.", image: "https://images.unsplash.com/photo-1556792223-ca134d35092a?q=80&w=800&auto=format&fit=crop", rating: 4.3, type: ['beverage', 'breakfast'] },
+    { id: 18, name: "Jus Alpukat", category: "Minuman", price: 15000, desc: "Jus dari buah alpukat mentega segar.", image: "https://images.unsplash.com/photo-1618663810411-ee4c4d5b943a?q=80&w=800&auto=format&fit=crop", rating: 4.7, type: ['beverage'] },
+    { id: 19, name: "Teh Tarik", category: "Minuman", price: 12000, desc: "Teh susu khas Melayu yang dibuat dengan cara ditarik.", image: "https://images.unsplash.com/photo-1563822251147-302521a8a25a?q=80&w=800&auto=format&fit=crop", rating: 4.6, type: ['beverage'] },
+    { id: 20, name: "Es Campur", category: "Minuman", price: 18000, desc: "Campuran buah, cincau, dan mutiara dengan sirup dan susu.", image: "https://images.unsplash.com/photo-1580922442453-2c1b01a64f3a?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['beverage'] },
+    { id: 21, name: "Lemon Tea", category: "Minuman", price: 10000, desc: "Es teh dengan perasan lemon segar.", image: "https://images.unsplash.com/photo-1556745753-b2904692b3cd?q=80&w=800&auto=format&fit=crop", rating: 4.4, type: ['beverage'] },
+    { id: 22, name: "Susu Coklat", category: "Minuman", price: 12000, desc: "Susu segar dengan coklat premium, bisa panas atau dingin.", image: "https://images.unsplash.com/photo-1599387118543-a6b6534938a9?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['beverage', 'breakfast'] },
+    { id: 23, name: "Smoothie Mangga", category: "Minuman", price: 20000, desc: "Smoothie kental dari mangga harumanis dan yogurt.", image: "https://images.unsplash.com/photo-1623065429641-894c12c34659?q=80&w=800&auto=format&fit=crop", rating: 4.8, type: ['beverage'] },
+    { id: 24, name: "Air Mineral Botol", category: "Minuman", price: 5000, desc: "Air mineral dingin dalam kemasan 600ml.", image: "https://images.unsplash.com/photo-1621451314818-b27a3c7a0301?q=80&w=800&auto=format&fit=crop", rating: 4.9, type: ['beverage'] },
+    { id: 25, name: "Es Kopi Susu Gula Aren", category: "Minuman", price: 22000, desc: "Kopi susu kekinian dengan pemanis gula aren.", image: "https://images.unsplash.com/photo-1572498852335-a6e10a2636a0?q=80&w=800&auto=format&fit=crop", rating: 4.7, type: ['beverage'] },
+    
+    // Snack (5)
+    { id: 26, name: "Roti Bakar Coklat Keju", category: "Snack", price: 15000, desc: "Roti tawar dibakar dengan isian coklat meses dan keju.", image: "https://images.unsplash.com/photo-1599940778173-049870183b11?q=80&w=800&auto=format&fit=crop", rating: 4.5, type: ['breakfast', 'snack'] },
+    { id: 27, name: "Salad Buah Segar", category: "Snack", price: 20000, desc: "Potongan buah segar dengan saus mayones dan keju parut.", image: "https://images.unsplash.com/photo-1562098731-f80e0f052a55?q=80&w=800&auto=format&fit=crop", rating: 4.6, type: ['snack'] },
+    { id: 28, name: "Kue Cubit", category: "Snack", price: 12000, desc: "Kue cubit setengah matang dengan topping meses.", image: "https://images.unsplash.com/photo-1606192002302-05a74e590928?q=80&w=800&auto=format&fit=crop", rating: 4.3, type: ['snack'] },
+    { id: 29, name: "Kentang Goreng", category: "Snack", price: 15000, desc: "Kentang goreng renyah dengan saus sambal dan tomat.", image: "https://images.unsplash.com/photo-1585109649234-36761384ea96?q=80&w=800&auto=format&fit=crop", rating: 4.2, type: ['snack'] },
+    { id: 30, name: "Tahu Krispi", category: "Snack", price: 13000, desc: "Tahu goreng dengan tepung renyah dan bumbu tabur.", image: "https://images.unsplash.com/photo-1628352277878-1a5e4a775107?q=80&w=800&auto=format&fit=crop", rating: 4.4, type: ['snack'] }
+    ];
+
+    let orderHistoryData = [
+        { id: "SC54321", date: "2023-10-25", total: 55000, status: "Selesai", items: [ { name: "Nasi Goreng Spesial", quantity: 1 }, { name: "Ayam Bakar Taliwang", quantity: 1 } ], orderType: 'now', pickupTime: null },
+        { id: "SC67890", date: "2023-10-24", total: 30000, status: "Selesai", items: [ { name: "Jus Alpukat", quantity: 2 } ], orderType: 'now', pickupTime: null },
+        { id: "SC12345", date: new Date().toISOString().split('T')[0], total: 25000, status: "Diproses", items: [ { name: "Martabak Telur", quantity: 1 } ], orderType: 'now', pickupTime: null },
+        { id: "SC54322", date: new Date().toISOString().split('T')[0], total: 20000, status: "Dijadwalkan", items: [ { name: "Bakso Sapi Kenyal", quantity: 1 } ], orderType: 'preorder', pickupTime: '12:30' },
+    ];
+
+    // Application State
+    const appState = {
+        currentView: 'login', // login, pembeli, penjual, admin
+        currentUser: null,
+        isDarkMode: localStorage.getItem('theme') === 'dark',
+        favorites: [],
+        cart: [],
+        maxPrice: 50000,
+        pendingPreOrderItemId: null,
+        salesChartInstance: null,
+    };
+
+    // User Management
+    const userDB = {
+        getUsers: () => {
+            const users = localStorage.getItem('smart-canteen-users');
+            if (!users) {
+                const defaultUsers = [
+                    { username: 'pembeli', password: '123', role: 'pembeli' },
+                    { username: 'penjual', password: '123', role: 'penjual' },
+                    { username: 'admin', password: '123', role: 'admin' },
+                ];
+                localStorage.setItem('smart-canteen-users', JSON.stringify(defaultUsers));
+                return defaultUsers;
+            }
+            return JSON.parse(users);
+        },
+        saveUsers: (users) => {
+            localStorage.setItem('smart-canteen-users', JSON.stringify(users));
+        }
+    };
+
+    // DOM Elements
+    const allViews = ['auth-container', 'main-content', 'pembeli-view', 'penjual-view', 'admin-view', 'status-view'];
+    const getEl = (id) => document.getElementById(id);
+
+    // Initial Setup
+    const initTheme = () => {
+        if (appState.isDarkMode) {
+            document.documentElement.classList.add('dark');
+            getEl('theme-toggle').textContent = '☀️';
+        } else {
+            document.documentElement.classList.remove('dark');
+            getEl('theme-toggle').textContent = '🌙';
+        }
+    };
+
+    const showView = (viewId) => {
+        allViews.forEach(v => getEl(v) && getEl(v).classList.add('hidden'));
+        if (viewId === 'pembeli' || viewId === 'penjual' || viewId === 'admin' || viewId === 'status') {
+            getEl('main-content').classList.remove('hidden');
+            if(viewId === 'status') {
+                getEl('status-view').classList.remove('hidden');
+            } else {
+                getEl(viewId + '-view').classList.remove('hidden');
+            }
+        } else {
+            getEl('auth-container').classList.remove('hidden');
+            getEl(viewId).classList.remove('hidden');
+            if (viewId === 'login-view') {
+                getEl('register-view').classList.add('hidden');
+            } else {
+                 getEl('login-view').classList.add('hidden');
+            }
+        }
+        appState.currentView = viewId;
+    };
+    
+    const showToast = (message, isError = false) => {
+        const toast = document.createElement('div');
+        toast.className = `fixed bottom-5 left-1/2 -translate-x-1/2 text-white py-2 px-4 rounded-lg shadow-lg z-[100] transition-opacity duration-300 opacity-0 ${isError ? 'bg-red-500' : 'bg-gray-800 dark:bg-gray-200 dark:text-gray-800'}`;
+        toast.textContent = message;
+        document.body.appendChild(toast);
+        setTimeout(() => toast.classList.remove('opacity-0'), 10);
+        setTimeout(() => {
+            toast.classList.add('opacity-0');
+            toast.addEventListener('transitionend', () => toast.remove());
+        }, 3000);
+    };
+
+    const setupDashboard = (user) => {
+        appState.currentUser = user;
+        const { role, username } = user;
+        
+        appState.favorites = JSON.parse(localStorage.getItem(`favorites-${username}`)) || [];
+        appState.cart = [];
+
+        getEl('app-header').classList.remove('hidden');
+        getEl('welcome-message').textContent = `Selamat datang, ${username}!`;
+        
+        getEl('buyer-controls').style.display = role === 'pembeli' ? 'flex' : 'none';
+        
+        showView(role);
+       
+        renderAll();
+    };
+
+    const logout = () => {
+        if(appState.currentUser.role === 'admin' && getEl('admin-menu-tab').contains(getEl('penjual-view'))) {
+            getEl('app').appendChild(getEl('penjual-view')).classList.add('hidden');
+        }
+        appState.currentUser = null;
+        getEl('app-header').classList.add('hidden');
+        showView('login-view');
+    };
+    
+    // Render Functions
+    const renderAll = () => {
+        if (!appState.currentUser) return;
+        switch (appState.currentUser.role) {
+            case 'pembeli':
+                renderPromoBanner();
+                renderRecommendations();
+                renderMenu();
+                renderCategories();
+                updateCart();
+                setupFilters();
+                break;
+            case 'penjual':
+                renderSellerDashboard();
+                break;
+            case 'admin':
+                renderAdminDashboard();
+                break;
+        }
+    };
+
+    const renderPromoBanner = () => {
+        const promoTitle = getEl('promo-title');
+        const promoDesc = getEl('promo-desc');
+        const day = new Date().getDay(); // 0 = Sunday, 1 = Monday, ..., 5 = Friday
+
+        switch (day) {
+            case 1: // Monday
+                promoTitle.textContent = "Semangat Senin!";
+                promoDesc.textContent = "Diskon 15% untuk semua jenis Kopi.";
+                break;
+            case 5: // Friday
+                promoTitle.textContent = "Promo Jumat Hemat";
+                promoDesc.textContent = "Beli 2 Makanan Utama, Gratis 1 Es Teh Manis.";
+                break;
+            default:
+                promoTitle.textContent = "Diskon Spesial Hari Ini!";
+                promoDesc.textContent = "Dapatkan potongan 20% untuk semua jenis minuman.";
+                break;
+        }
+    };
+
+    const renderRecommendations = () => {
+        const recommendationSection = getEl('recommendation-section');
+        const hour = new Date().getHours();
+        let mealType = 'snack';
+        let title = "Waktunya Ngemil Sore!";
+
+        if (hour >= 5 && hour < 11) { mealType = 'breakfast'; title = "Rekomendasi Sarapan"; }
+        else if (hour >= 11 && hour < 14) { mealType = 'lunch'; title = "Ide Makan Siang"; }
+        else if (hour >= 18 && hour < 21) { mealType = 'dinner'; title = "Pilihan Makan Malam"; }
+
+        const recommendedItems = menuData.filter(item => item.type && item.type.includes(mealType)).sort(() => 0.5 - Math.random()).slice(0, 4);
+
+        if (recommendedItems.length === 0) {
+            recommendationSection.innerHTML = '';
+            return;
+        }
+
+        let recommendationHTML = `<h2 class="text-2xl font-bold mb-4">${title}</h2><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">`;
+        recommendedItems.forEach(item => {
+            recommendationHTML += `
+                <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden flex flex-col transition-transform hover:scale-105">
+                    <div class="relative"><img src="${item.image}" alt="${item.name}" class="w-full h-40 object-cover"></div>
+                    <div class="p-4 flex-grow flex flex-col">
+                        <h3 class="text-md font-bold">${item.name}</h3>
+                        <div class="mt-auto pt-2">
+                            <div class="flex justify-between items-center">
+                                <p class="text-lg font-bold text-amber-600 dark:text-amber-500">Rp${item.price.toLocaleString('id-ID')}</p>
+                                <button data-id="${item.id}" class="add-to-cart-btn bg-amber-500 text-white font-bold py-1 px-3 rounded-lg hover:bg-amber-600 text-sm">Tambah</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+        recommendationHTML += `</div>`;
+        recommendationSection.innerHTML = recommendationHTML;
+    };
+    
+    const renderMenu = () => {
+        const menuGrid = getEl('menu-grid');
+        const searchTerm = getEl('search-input').value.toLowerCase();
+        const category = getEl('category-filter').value;
+        const maxPrice = parseInt(getEl('price-filter').value, 10);
+
+        const filteredMenu = menuData.filter(item => {
+            const matchesSearch = item.name.toLowerCase().includes(searchTerm) || item.desc.toLowerCase().includes(searchTerm);
+            const matchesCategory = category === 'all' || item.category === category;
+            const matchesPrice = item.price <= maxPrice;
+            return matchesSearch && matchesCategory && matchesPrice;
+        });
+
+        menuGrid.innerHTML = '';
+        if (filteredMenu.length === 0) {
+            menuGrid.innerHTML = `<p class="col-span-full text-center text-gray-500 dark:text-gray-400 py-10">Tidak ada menu yang cocok.</p>`;
+            return;
+        }
+
+        filteredMenu.forEach(item => {
+            const isFavorited = appState.favorites.includes(item.id);
+            const card = document.createElement('div');
+            card.className = "bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden flex flex-col transition-transform hover:scale-105";
+            card.innerHTML = `
+                <div class="relative">
+                    <img src="${item.image}" alt="${item.name}" class="w-full h-48 object-cover">
+                    <button data-id="${item.id}" class="favorite-btn absolute top-3 right-3 text-2xl transition-colors ${isFavorited ? 'favorited' : 'text-white'}" style="text-shadow: 0 0 4px black;">♥</button>
+                </div>
+                <div class="p-4 flex-grow flex flex-col">
+                    <div class="flex justify-between items-start">
+                        <h3 class="text-lg font-bold flex-1 pr-2">${item.name}</h3>
+                        <div class="flex items-center gap-1 text-amber-500 flex-shrink-0">
+                            <span>⭐</span>
+                            <span class="font-semibold">${item.rating}</span>
+                        </div>
+                    </div>
+                    <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 flex-grow">${item.desc}</p>
+                    <div class="mt-auto pt-4">
+                        <div class="flex justify-between items-center">
+                            <p class="text-xl font-bold text-amber-600 dark:text-amber-500">Rp${item.price.toLocaleString('id-ID')}</p>
+                            <button data-id="${item.id}" class="add-to-cart-btn bg-amber-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-amber-600 transition-colors">Tambah</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            menuGrid.appendChild(card);
+        });
+    };
+
+    const renderCategories = () => {
+        const categoryFilter = getEl('category-filter');
+        const categories = [...new Set(menuData.map(item => item.category))];
+        while (categoryFilter.options.length > 1) categoryFilter.remove(1);
+        categories.forEach(cat => {
+            const option = document.createElement('option');
+            option.value = cat;
+            option.textContent = cat;
+            categoryFilter.appendChild(option);
+        });
+    };
+
+    const updateCart = () => {
+        const cartCountBadge = getEl('cart-count-badge');
+        const totalItems = appState.cart.reduce((sum, item) => sum + item.quantity, 0);
+        cartCountBadge.textContent = totalItems;
+        cartCountBadge.classList.toggle('hidden', totalItems === 0);
+    };
+
+    const promptOrderType = (itemId) => {
+        appState.pendingPreOrderItemId = itemId;
+        const modal = getEl('confirm-modal');
+        modal.classList.remove('hidden');
+        modal.innerHTML = `
+            <div class="modal-content bg-white dark:bg-gray-800 w-full max-w-sm rounded-lg shadow-xl p-6 text-center transform scale-95 opacity-0">
+                <h3 class="text-xl font-bold mb-4">Pilih Tipe Pesanan</h3>
+                <p class="text-gray-500 dark:text-gray-400 mb-6">Anda ingin memesan untuk sekarang atau dijadwalkan (Pre-Order)?</p>
+                <div class="flex justify-center gap-4">
+                    <button id="order-now-btn" class="flex-1 bg-amber-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-amber-600">Pesan Sekarang</button>
+                    <button id="preorder-btn" class="flex-1 bg-stone-700 text-white font-bold py-2 px-4 rounded-lg hover:bg-stone-600">Pre-Order</button>
+                </div>
+            </div>
+        `;
+        setTimeout(() => modal.querySelector('.modal-content').classList.remove('scale-95', 'opacity-0'), 10);
+    };
+
+    const renderPreOrderModal = () => {
+        const modal = getEl('preorder-modal');
+        modal.classList.remove('hidden');
+        
+        let timeSlotsHTML = '';
+        const now = new Date();
+        let startHour = Math.max(11, now.getHours());
+        let startMinute = now.getMinutes() < 30 ? 30 : 0;
+        if (startMinute === 0) startHour++;
+
+        if (now.getHours() >= 16) {
+             timeSlotsHTML = `<option value="" disabled>Pre-order untuk hari ini sudah ditutup</option>`;
+        } else {
+            for (let hour = startHour; hour <= 16; hour++) {
+                for (let minute of [0, 30]) {
+                    if (hour === 16 && minute > 0) continue;
+                    if (hour === startHour && minute < startMinute) continue;
+                    const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+                    timeSlotsHTML += `<option value="${time}">${time}</option>`;
+                }
+            }
+        }
+
+        modal.innerHTML = `
+            <div class="modal-content bg-white dark:bg-gray-800 w-full max-w-sm rounded-lg shadow-xl transform scale-95 opacity-0">
+                <form id="preorder-form" class="p-6">
+                    <h3 class="text-xl font-bold mb-4 text-center">Pilih Waktu Pengambilan</h3>
+                    <select id="pickup-time-select" class="w-full p-3 border rounded-lg bg-white dark:bg-gray-700 dark:border-gray-600 focus:ring-2 focus:ring-amber-500 focus:outline-none" required>
+                        ${timeSlotsHTML}
+                    </select>
+                    <div class="flex justify-center gap-4 mt-6">
+                        <button type="button" class="close-modal-btn flex-1 bg-gray-200 dark:bg-gray-600 font-bold py-2 px-4 rounded-lg">Batal</button>
+                        <button type="submit" class="flex-1 bg-amber-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-amber-600">Konfirmasi</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        setTimeout(() => modal.querySelector('.modal-content').classList.remove('scale-95', 'opacity-0'), 10);
+    };
+    
+    const addToCart = (itemId, orderType, pickupTime) => {
+        const cartId = (orderType === 'preorder') ? `${itemId}-${pickupTime}` : `${itemId}-now`;
+
+        const existingItem = appState.cart.find(item => item.cartId === cartId);
+        const menuItem = menuData.find(item => item.id === itemId);
+
+        if (existingItem) {
+            existingItem.quantity++;
+        } else {
+            appState.cart.push({ ...menuItem, quantity: 1, orderType, pickupTime, cartId });
+        }
+        
+        updateCart();
+        showToast(`${menuItem.name} ditambahkan ke keranjang!`);
+    };
+
+    const updateCartItemQuantity = (cartId, change) => {
+        const itemInCart = appState.cart.find(item => item.cartId === cartId);
+        if (!itemInCart) return;
+
+        itemInCart.quantity += change;
+
+        if (itemInCart.quantity <= 0) removeFromCart(cartId, false);
+        else {
+            updateCart();
+            renderCartModal();
+        }
+    };
+
+    const removeFromCart = (cartId, showNotif = true) => {
+        const menuItem = appState.cart.find(item => item.cartId === cartId);
+        appState.cart = appState.cart.filter(item => item.cartId !== cartId);
+        if (showNotif) showToast(`${menuItem.name} dihapus dari keranjang.`);
+        updateCart();
+        renderCartModal();
+    };
+    
+    const renderCartModal = (splitCount = 1) => {
+        const modal = getEl('cart-modal');
+        modal.classList.remove('hidden');
+
+        const total = appState.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+        const totalPerPerson = total / splitCount;
+        let cartItemsHTML = '';
+
+        if (appState.cart.length === 0) {
+            cartItemsHTML = `<p class="text-center text-gray-500 dark:text-gray-400 py-10">Keranjang Anda kosong.</p>`;
+        } else {
+            appState.cart.forEach(item => {
+                const pickupTimeInfo = item.orderType === 'preorder' ? `<p class="text-xs text-blue-500 font-semibold">Ambil Jam: ${item.pickupTime}</p>` : '';
+                cartItemsHTML += `
+                    <div class="flex justify-between items-center py-4 border-b border-gray-200 dark:border-gray-700">
+                        <div class="flex items-center gap-4">
+                            <img src="${item.image}" alt="${item.name}" class="w-16 h-16 rounded-md object-cover">
+                            <div>
+                                <p class="font-semibold">${item.name}</p>
+                                <p class="text-sm text-gray-500">Rp${item.price.toLocaleString('id-ID')}</p>
+                                ${pickupTimeInfo}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <button data-cartid="${item.cartId}" data-change="-1" class="cart-quantity-btn bg-gray-200 dark:bg-gray-600 rounded-full w-7 h-7 font-bold">-</button>
+                            <span>${item.quantity}</span>
+                            <button data-cartid="${item.cartId}" data-change="1" class="cart-quantity-btn bg-gray-200 dark:bg-gray-600 rounded-full w-7 h-7 font-bold">+</button>
+                            <button data-cartid="${item.cartId}" class="remove-from-cart-btn text-red-500 ml-2 text-2xl">&times;</button>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        const splitBillHTML = `
+            <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+                <p class="font-semibold text-center mb-2">Patungan (Split Bill)</p>
+                <div class="flex justify-center items-center gap-4">
+                    <button data-split-change="-1" class="split-bill-btn bg-gray-200 dark:bg-gray-600 rounded-full w-8 h-8 font-bold">-</button>
+                    <span id="split-bill-count" class="text-lg font-bold">${splitCount}</span>
+                    <button data-split-change="1" class="split-bill-btn bg-gray-200 dark:bg-gray-600 rounded-full w-8 h-8 font-bold">+</button>
+                </div>
+                <div id="split-bill-result" class="mt-2 text-center">
+                    <p>Bayaran per orang: <span class="font-bold">Rp${totalPerPerson.toLocaleString('id-ID', { maximumFractionDigits: 0 })}</span></p>
+                </div>
+            </div>
+        `;
+
+        modal.innerHTML = `
+            <div class="modal-content bg-white dark:bg-gray-800 w-full max-w-2xl rounded-lg shadow-xl transform scale-95 opacity-0">
+                <div class="p-6 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+                    <h2 class="text-2xl font-bold">Keranjang Belanja</h2>
+                    <button class="close-modal-btn text-2xl font-bold">&times;</button>
+                </div>
+                <div class="p-6 max-h-[60vh] overflow-y-auto">
+                    ${cartItemsHTML}
+                </div>
+                <div class="p-6 bg-gray-50 dark:bg-gray-900 rounded-b-lg">
+                    <div class="flex justify-between items-center mb-4">
+                        <p class="text-lg font-semibold">Total:</p>
+                        <p class="text-2xl font-bold text-amber-600">Rp${total.toLocaleString('id-ID')}</p>
+                    </div>
+                    ${appState.cart.length > 0 ? splitBillHTML : ''}
+                    <button id="checkout-btn" class="w-full bg-amber-500 text-white font-bold py-3 px-6 rounded-lg hover:bg-amber-600 transition-colors mt-4 ${appState.cart.length === 0 ? 'opacity-50 cursor-not-allowed' : ''}" ${appState.cart.length === 0 ? 'disabled' : ''}>
+                        Lanjutkan ke Pembayaran
+                    </button>
+                </div>
+            </div>
+        `;
+        setTimeout(() => modal.querySelector('.modal-content').classList.remove('scale-95', 'opacity-0'), 10);
+    };
+    
+    const renderHistoryView = () => {
+        showView('status');
+        const statusView = getEl('status-view');
+
+        let historyHTML = `
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-3xl font-bold">Riwayat Pesanan Anda</h2>
+                    <button id="back-to-menu-btn" class="text-amber-500 font-semibold hover:underline">‹ Kembali ke Menu</button>
+                </div>
+                <div class="space-y-6">
+        `;
+
+        const userOrderHistory = orderHistoryData.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        if (userOrderHistory.length === 0) {
+            historyHTML += `<p class="text-center text-gray-500 dark:text-gray-400 py-10">Anda belum memiliki riwayat pesanan.</p>`;
+        } else {
+            userOrderHistory.forEach(order => {
+                const statusColor = order.status === 'Selesai' ? 'bg-green-500' : (order.status === 'Dijadwalkan' ? 'bg-purple-500' : 'bg-blue-500');
+                const itemsList = order.items.map(item => `<li class="text-sm text-gray-500 dark:text-gray-400">${item.quantity}x ${item.name}</li>`).join('');
+                const pickupTimeInfo = order.orderType === 'preorder' ? `<p class="text-sm font-semibold text-gray-600 dark:text-gray-300 mt-1">Waktu Ambil: ${order.pickupTime}</p>` : '';
+
+                historyHTML += `
+                    <div class="border border-gray-200 dark:border-gray-700 rounded-lg p-4 transition-shadow hover:shadow-lg">
+                        <div class="flex justify-between items-start flex-wrap gap-2">
+                            <div>
+                                <p class="font-bold text-lg">${order.id}</p>
+                                <p class="text-sm text-gray-500">${new Date(order.date).toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                                ${pickupTimeInfo}
+                            </div>
+                            <div class="text-right">
+                                <div class="flex items-center justify-end gap-2 px-3 py-1 rounded-full text-sm font-medium ${statusColor} text-white">
+                                    <span>${order.status}</span>
+                                </div>
+                                <p class="font-bold text-xl mt-2">Rp${order.total.toLocaleString('id-ID')}</p>
+                            </div>
+                        </div>
+                        <div class="mt-4 border-t border-gray-200 dark:border-gray-700 pt-3">
+                            <p class="font-semibold mb-2">Detail Pesanan:</p>
+                            <ul class="list-disc list-inside space-y-1">
+                                ${itemsList}
+                            </ul>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+        
+        historyHTML += `</div></div>`;
+        statusView.innerHTML = historyHTML;
+    };
+    
+    const renderMenuManagement = (containerId) => {
+        const container = getEl(containerId);
+        container.innerHTML = `
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-2xl font-bold">Manajemen Menu</h2>
+                    <button id="add-menu-btn" class="bg-amber-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-amber-600 transition-colors">Tambah Menu Baru</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                        <thead class="bg-gray-50 dark:bg-gray-700">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">Menu</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">Kategori</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">Harga</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-menu-table" class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700"></tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+        const tableBody = container.querySelector('#admin-menu-table');
+        tableBody.innerHTML = '';
+        menuData.forEach(item => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap"><div class="flex items-center"><div class="flex-shrink-0 h-10 w-10"><img class="h-10 w-10 rounded-full object-cover" src="${item.image}" alt="${item.name}"></div><div class="ml-4"><div class="text-sm font-medium">${item.name}</div></div></div></td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm">${item.category}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm">Rp${item.price.toLocaleString('id-ID')}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium"><button data-id="${item.id}" class="edit-menu-btn text-amber-600 hover:text-amber-900">Edit</button><button data-id="${item.id}" class="delete-menu-btn text-red-600 hover:text-red-900 ml-4">Hapus</button></td>
+            `;
+            tableBody.appendChild(row);
+        });
+    };
+
+    const renderSellerDashboard = () => {
+        const statsContainer = getEl('seller-stats');
+        const totalMenu = menuData.length;
+        const todayOrders = orderHistoryData.filter(o => o.date === new Date().toISOString().split('T')[0]).length;
+        const bestSeller = menuData.sort((a, b) => b.rating - a.rating)[0] || { name: 'N/A' };
+
+        statsContainer.innerHTML = `
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">📚</span><div><p class="text-gray-500 dark:text-gray-400">Total Menu</p><p class="text-2xl font-bold">${totalMenu}</p></div></div>
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">📦</span><div><p class="text-gray-500 dark:text-gray-400">Pesanan Hari Ini</p><p class="text-2xl font-bold">${todayOrders}</p></div></div>
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">⭐</span><div><p class="text-gray-500 dark:text-gray-400">Menu Terlaris</p><p class="text-xl font-bold">${bestSeller.name}</p></div></div>
+        `;
+        renderOrderManagement();
+        renderMenuManagement('seller-menu-management');
+    };
+
+    const renderOrderManagement = () => {
+        const orderColumns = getEl('order-columns');
+        const newOrders = orderHistoryData.filter(o => o.status === 'Diproses' || o.status === 'Dijadwalkan').sort((a, b) => (a.pickupTime || '0').localeCompare(b.pickupTime || '0'));
+        const readyOrders = orderHistoryData.filter(o => o.status === 'Siap Diambil');
+        const completedOrders = orderHistoryData.filter(o => o.status === 'Selesai');
+
+        const createOrderCard = (order, actionButton) => {
+            const itemsList = order.items.map(item => `<li>${item.quantity}x ${item.name}</li>`).join('');
+            const pickupTimeInfo = order.orderType === 'preorder' ? `<p class="font-semibold text-blue-500">Ambil Jam: ${order.pickupTime}</p>` : '';
+            return `
+                <div class="bg-gray-50 dark:bg-gray-700 p-4 rounded-lg shadow-sm">
+                    <div class="flex justify-between items-center">
+                        <p class="font-bold">${order.id}</p>
+                        ${pickupTimeInfo}
+                    </div>
+                    <ul class="list-disc list-inside my-2 text-sm">${itemsList}</ul>
+                    ${actionButton}
+                </div>
+            `;
+        };
+
+        let newOrdersHTML = `<div><h3 class="font-bold text-lg mb-3 text-blue-500">Baru & Dijadwalkan</h3><div class="space-y-4">`;
+        if (newOrders.length > 0) newOrders.forEach(order => newOrdersHTML += createOrderCard(order, `<button data-id="${order.id}" data-status="Siap Diambil" class="update-order-status-btn w-full bg-blue-500 text-white font-semibold py-2 rounded-lg mt-2">Siap Diambil</button>`));
+        else newOrdersHTML += `<p class="text-sm text-gray-400">Tidak ada pesanan baru.</p>`;
+        newOrdersHTML += `</div></div>`;
+
+        let readyOrdersHTML = `<div><h3 class="font-bold text-lg mb-3 text-green-500">Siap Diambil</h3><div class="space-y-4">`;
+        if (readyOrders.length > 0) readyOrders.forEach(order => readyOrdersHTML += createOrderCard(order, `<button data-id="${order.id}" data-status="Selesai" class="update-order-status-btn w-full bg-green-500 text-white font-semibold py-2 rounded-lg mt-2">Selesaikan</button>`));
+        else readyOrdersHTML += `<p class="text-sm text-gray-400">Tidak ada pesanan yang siap.</p>`;
+        readyOrdersHTML += `</div></div>`;
+        
+        let completedOrdersHTML = `<div><h3 class="font-bold text-lg mb-3 text-gray-500">Selesai</h3><div class="space-y-4 max-h-64 overflow-y-auto pr-2">`;
+        if (completedOrders.length > 0) completedOrders.forEach(order => completedOrdersHTML += createOrderCard(order, `<p class="text-sm text-center text-gray-500 mt-2">Pesanan Selesai</p>`));
+        else completedOrdersHTML += `<p class="text-sm text-gray-400">Belum ada pesanan selesai.</p>`;
+        completedOrdersHTML += `</div></div>`;
+
+        orderColumns.innerHTML = newOrdersHTML + readyOrdersHTML + completedOrdersHTML;
+    };
+    
+    const updateOrderStatus = (orderId, newStatus) => {
+        const order = orderHistoryData.find(o => o.id === orderId);
+        if (order) {
+            order.status = newStatus;
+            showToast(`Pesanan ${orderId} diupdate menjadi ${newStatus}`);
+            renderOrderManagement();
+        }
+    };
+    
+    const renderAdminDashboard = () => {
+        renderAdminStats();
+        renderSalesChart();
+        renderUserManagement();
+        getEl('admin-menu-tab').appendChild(getEl('penjual-view'));
+        getEl('penjual-view').classList.remove('hidden');
+        renderMenuManagement('seller-menu-management');
+        getEl('seller-stats').classList.add('hidden');
+        getEl('order-management').classList.add('hidden');
+    };
+
+    const renderAdminStats = () => {
+        const statsContainer = getEl('admin-stats');
+        const today = new Date().toISOString().split('T')[0];
+        const todayOrders = orderHistoryData.filter(o => o.date === today);
+        
+        const totalRevenueToday = todayOrders.reduce((sum, order) => sum + order.total, 0);
+        const totalOrdersToday = todayOrders.length;
+        const totalUsers = userDB.getUsers().length;
+
+        // Simple way to find most popular item for demo
+        const allItems = orderHistoryData.flatMap(o => o.items);
+        const itemCounts = allItems.reduce((acc, item) => {
+            acc[item.name] = (acc[item.name] || 0) + item.quantity;
+            return acc;
+        }, {});
+        const mostPopularItem = Object.keys(itemCounts).sort((a,b) => itemCounts[b] - itemCounts[a])[0] || 'N/A';
+
+        statsContainer.innerHTML = `
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">💰</span><div><p class="text-gray-500 dark:text-gray-400">Pendapatan Hari Ini</p><p class="text-2xl font-bold">Rp${totalRevenueToday.toLocaleString('id-ID')}</p></div></div>
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">📦</span><div><p class="text-gray-500 dark:text-gray-400">Pesanan Hari Ini</p><p class="text-2xl font-bold">${totalOrdersToday}</p></div></div>
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">👥</span><div><p class="text-gray-500 dark:text-gray-400">Total Pengguna</p><p class="text-2xl font-bold">${totalUsers}</p></div></div>
+            <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex items-center gap-4"><span class="text-4xl">⭐</span><div><p class="text-gray-500 dark:text-gray-400">Menu Terpopuler</p><p class="text-xl font-bold">${mostPopularItem}</p></div></div>
+        `;
+    };
+
+    const renderSalesChart = () => {
+        const ctx = getEl('sales-chart').getContext('2d');
+        if (appState.salesChartInstance) {
+            appState.salesChartInstance.destroy();
+        }
+        
+        // Dummy data for the last 7 days
+        const labels = Array.from({length: 7}, (_, i) => {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            return d.toLocaleDateString('id-ID', { weekday: 'short' });
+        }).reverse();
+        
+        const data = Array.from({length: 7}, () => Math.floor(Math.random() * 200000) + 50000);
+
+        appState.salesChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Pendapatan',
+                    data: data,
+                    backgroundColor: 'rgba(251, 146, 60, 0.6)',
+                    borderColor: 'rgba(251, 146, 60, 1)',
+                    borderWidth: 1,
+                    borderRadius: 5,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: function(value) {
+                                return 'Rp' + (value / 1000) + 'k';
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.dataset.label || '';
+                                if (label) {
+                                    label += ': ';
+                                }
+                                if (context.parsed.y !== null) {
+                                    label += new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(context.parsed.y);
+                                }
+                                return label;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    };
+    
+    const renderUserManagement = () => {
+        const tableBody = getEl('user-management-table');
+        const users = userDB.getUsers();
+        tableBody.innerHTML = '';
+        users.forEach(user => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">${user.username}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-sm">${user.role}</td>
+                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                    <button class="text-amber-600 hover:text-amber-900 cursor-not-allowed">Edit</button>
+                </td>
+            `;
+            tableBody.appendChild(row);
+        });
+    };
+    
+    const setupFilters = () => {
+        const priceFilter = getEl('price-filter');
+        const priceValue = getEl('price-value');
+        const maxPrice = Math.max(...menuData.map(i => i.price));
+        appState.maxPrice = maxPrice;
+        priceFilter.max = maxPrice;
+        priceFilter.value = maxPrice;
+        priceValue.textContent = `Rp${parseInt(priceFilter.value).toLocaleString('id-ID')}`;
+
+        getEl('search-input').addEventListener('input', renderMenu);
+        getEl('category-filter').addEventListener('change', renderMenu);
+        priceFilter.addEventListener('input', () => {
+            priceValue.textContent = `Rp${parseInt(priceFilter.value).toLocaleString('id-ID')}`;
+            renderMenu();
+        });
+    };
+
+    const toggleTheme = () => {
+        appState.isDarkMode = !appState.isDarkMode;
+        localStorage.setItem('theme', appState.isDarkMode ? 'dark' : 'light');
+        initTheme();
+    };
+
+    const toggleFavorite = (itemId) => {
+        if (!appState.currentUser) return;
+        const itemIndex = appState.favorites.indexOf(itemId);
+        const menuItem = menuData.find(item => item.id === itemId);
+        if (itemIndex > -1) {
+            appState.favorites.splice(itemIndex, 1);
+            showToast(`${menuItem.name} dihapus dari favorit.`);
+        } else {
+            appState.favorites.push(itemId);
+            showToast(`${menuItem.name} ditambahkan ke favorit!`);
+        }
+        localStorage.setItem(`favorites-${appState.currentUser.username}`, JSON.stringify(appState.favorites));
+        renderMenu();
+    };
+    
+    // Event Listeners
+    document.body.addEventListener('click', (e) => {
+        const target = e.target;
+        
+        if (target.closest('#logout-button')) {
+            getEl('profile-menu').classList.add('hidden');
+            logout();
+        } else if (target.closest('#history-button')) {
+            getEl('profile-menu').classList.add('hidden');
+            renderHistoryView();
+        } else if (target.closest('#back-to-menu-btn')) {
+            showView('pembeli');
+            renderMenu();
+        } else if (target.closest('.add-to-cart-btn')) {
+            promptOrderType(parseInt(target.closest('.add-to-cart-btn').dataset.id));
+        } else if (target.closest('#order-now-btn')) {
+            addToCart(appState.pendingPreOrderItemId, 'now', null);
+            getEl('confirm-modal').classList.add('hidden');
+        } else if (target.closest('#preorder-btn')) {
+            getEl('confirm-modal').classList.add('hidden');
+            renderPreOrderModal();
+        } else if (target.closest('.favorite-btn')) {
+            toggleFavorite(parseInt(target.closest('.favorite-btn').dataset.id));
+        } else if (target.closest('#profile-button')) {
+            getEl('profile-menu').classList.toggle('hidden');
+        } else if (target.closest('#cart-button')) {
+            renderCartModal();
+        } else if (target.closest('.close-modal-btn')) {
+            target.closest('.modal-overlay').classList.add('hidden');
+        } else if (target.closest('.cart-quantity-btn')) {
+            const btn = target.closest('.cart-quantity-btn');
+            updateCartItemQuantity(btn.dataset.cartid, parseInt(btn.dataset.change));
+        } else if (target.closest('.remove-from-cart-btn')) {
+            removeFromCart(target.closest('.remove-from-cart-btn').dataset.cartid);
+        } else if (target.closest('.split-bill-btn')) {
+            const countEl = getEl('split-bill-count');
+            let currentCount = parseInt(countEl.textContent, 10);
+            const change = parseInt(target.dataset.splitChange, 10);
+            currentCount = Math.max(1, currentCount + change);
+            renderCartModal(currentCount);
+        } else if (target.closest('#checkout-btn')) {
+            if (appState.cart.length > 0) {
+                 appState.cart.forEach(item => {
+                    const newOrder = {
+                        id: `SC${Math.floor(Math.random() * 90000) + 10000}`,
+                        date: new Date().toISOString().split('T')[0],
+                        total: item.price * item.quantity,
+                        status: item.orderType === 'preorder' ? "Dijadwalkan" : "Diproses",
+                        items: [{ name: item.name, quantity: item.quantity }],
+                        orderType: item.orderType,
+                        pickupTime: item.pickupTime
+                    };
+                    orderHistoryData.unshift(newOrder);
+                 });
+
+                showToast('Pesanan berhasil dibuat!');
+                appState.cart = [];
+                updateCart();
+                getEl('cart-modal').classList.add('hidden');
+            }
+        } else if (target.closest('#chat-widget-btn')) {
+            showToast('Fitur Chat Bantuan akan segera hadir!');
+        } else if (target.closest('.update-order-status-btn')) {
+            const btn = target.closest('.update-order-status-btn');
+            updateOrderStatus(btn.dataset.id, btn.dataset.status);
+        } else if (target.closest('.admin-tab')) {
+            const tab = target.closest('.admin-tab').dataset.tab;
+            document.querySelectorAll('.admin-tab').forEach(t => {
+                t.classList.remove('border-amber-500', 'text-amber-600');
+                t.classList.add('border-transparent', 'text-gray-500', 'hover:text-gray-700', 'hover:border-gray-300');
+            });
+            target.closest('.admin-tab').classList.add('border-amber-500', 'text-amber-600');
+            target.closest('.admin-tab').classList.remove('border-transparent', 'text-gray-500');
+
+            ['dashboard', 'users', 'menu'].forEach(t => {
+                getEl(`admin-${t}-tab`).classList.toggle('hidden', t !== tab);
+            });
+        } else if (!target.closest('#profile-menu')) {
+            getEl('profile-menu').classList.add('hidden');
+        }
+    });
+
+    getEl('preorder-modal').addEventListener('submit', (e) => {
+        if (e.target.id === 'preorder-form') {
+            e.preventDefault();
+            const selectedTime = getEl('pickup-time-select').value;
+            if (selectedTime) {
+                addToCart(appState.pendingPreOrderItemId, 'preorder', selectedTime);
+                getEl('preorder-modal').classList.add('hidden');
+            } else {
+                showToast('Silakan pilih waktu pengambilan.', true);
+            }
+        }
+    });
+
+    getEl('theme-toggle').addEventListener('click', toggleTheme);
+    getEl('close-banner-btn').addEventListener('click', () => getEl('promo-banner').style.display = 'none');
+    
+    getEl('show-register-link').addEventListener('click', (e) => { e.preventDefault(); showView('register-view'); });
+    getEl('show-login-link').addEventListener('click', (e) => { e.preventDefault(); showView('login-view'); });
+
+    getEl('login-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const username = getEl('login-username').value;
+        const password = getEl('login-password').value;
+        const foundUser = userDB.getUsers().find(user => user.username === username && user.password === password);
+        if (foundUser) setupDashboard(foundUser);
+        else showToast('Nama pengguna atau kata sandi salah!', true);
+    });
+
+    getEl('register-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const username = getEl('register-username').value;
+        const password = getEl('register-password').value;
+        const role = getEl('register-role').value;
+        if (!username || !password || !role) {
+            showToast('Semua kolom harus diisi!', true);
+            return;
+        }
+        const users = userDB.getUsers();
+        if (users.some(user => user.username === username)) {
+            showToast('Nama pengguna sudah ada.', true);
+            return;
+        }
+        users.push({ username, password, role });
+        userDB.saveUsers(users);
+        showToast('Registrasi berhasil! Silakan login.');
+        e.target.reset();
+        showView('login-view');
+    });
+
+    // Initial Load
+    setTimeout(() => {
+        getEl('loading-screen').style.display = 'none';
+        getEl('app').classList.remove('opacity-0');
+        initTheme();
+        userDB.getUsers();
+        showView('login-view');
+    }, 1500);
+});
+
+</script>
+
+</body>
+</html>
+
